@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+.streamlit/secrets.toml
+.claude/
+nodex.zip
+# personal notes, kept off the public repo
+CLAUDE.md
