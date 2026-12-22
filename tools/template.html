@@ -95,6 +95,7 @@
     .io{grid-template-columns:1fr}
   }
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  .msg code{font-family:var(--mono);font-size:.92em;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 </style>
 </head>
 <body>
@@ -511,6 +512,14 @@ function ctxBlock(){
     "\n\n[Student's current code]\n" + codeEl.value.slice(0, 8000) +
     "\n\n[Last run]\n" + (lastRun || "Not run yet.");
 }
+// Bold and inline code only, built as DOM nodes so reply text is never parsed as HTML.
+function addInline(node, text){
+  text.split(/(`[^`\n]+`|(?<![\w)\]])\*\*(?=\S)[^\n]*?\S\*\*)/).forEach((s, i) => {
+    if(i % 2 === 0){ if(s) node.appendChild(document.createTextNode(s)); }
+    else if(s[0] === "`") node.appendChild(el("code", null, s.slice(1, -1)));
+    else { const b = el("strong"); addInline(b, s.slice(2, -2)); node.appendChild(b); }
+  });
+}
 function renderMsg(node, text){
   node.textContent = "";
   const parts = text.split("```");
@@ -519,7 +528,9 @@ function renderMsg(node, text){
       const nl = seg.indexOf("\n"); const body = nl >= 0 && /^[a-zA-Z0-9+_-]*$/.test(seg.slice(0, nl).trim()) ? seg.slice(nl + 1) : seg;
       const pre = el("pre"); pre.textContent = body.replace(/\n$/, ""); node.appendChild(pre);
     }else if(seg.trim()){
-      const lines = seg.trim().split(/\n{2,}/); lines.forEach(l => node.appendChild(el("p", null, l)));
+      const lines = seg.trim().split(/\n{2,}/); lines.forEach(l => {
+        const p = el("p"); addInline(p, l.replace(/^#{1,6}[ \t]+(.+)$/gm, (m, t) => "**" + t.replace(/\*\*/g, "") + "**")); node.appendChild(p);
+      });
     }
   });
 }
