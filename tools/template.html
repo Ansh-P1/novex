@@ -307,7 +307,7 @@ function renderProblem(){
     box.appendChild(a);
   }
   if(p.custom){
-    const info = el("p", "note", "Paste any LeetCode problem here. Claude turns it into an input/output task and writes test cases for it. This tool cannot log in to LeetCode or submit there, so check the AI-made cases against the examples on the real page.");
+    const info = el("p", "note", "Paste any LeetCode problem here. " + aiName + " turns it into an input/output task and writes test cases for it. This tool cannot log in to LeetCode or submit there, so check the AI-made cases against the examples on the real page.");
     box.appendChild(info);
     const t = el("input"); t.id = "ctitle"; t.value = customP.title; t.setAttribute("aria-label", "Problem title");
     t.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);margin-bottom:8px";
@@ -318,13 +318,13 @@ function renderProblem(){
     s.addEventListener("input", () => { customP.statement = s.value; store.set("pcg-custom-v1", customP); });
     box.appendChild(s);
     const row = el("div", "bar"); row.style.padding = "8px 0";
-    const g = el("button", "btn primary", "Make tests with Claude"); g.id = "genBtn";
+    const g = el("button", "btn primary", "Make tests with " + aiName); g.id = "genBtn"; g.hidden = !sample;
     g.addEventListener("click", genTests); row.appendChild(g);
     const st = el("span", "note", ""); st.id = "genStatus"; row.appendChild(st);
     box.appendChild(row);
     if(p.inFmt) box.appendChild(fmtBox("Input format", p.inFmt));
     if(p.outFmt) box.appendChild(fmtBox("Output format", p.outFmt));
-    if(p.tests.length) box.appendChild(el("p", "note", p.tests.length + " AI-made cases. Claude can get an expected answer wrong, so compare them with LeetCode's own examples."));
+    if(p.tests.length) box.appendChild(el("p", "note", p.tests.length + " AI-made cases. " + aiName + " can get an expected answer wrong, so compare them with LeetCode's own examples."));
     return;
   }
   p.statement.forEach(t => box.appendChild(el("p", null, t)));
@@ -400,7 +400,7 @@ async function runSelected(){
 async function submitAll(){
   if(busy) return;
   const n = cur.tests.length;
-  if(!n){ $("res").textContent = ""; $("res").appendChild(el("div", "note", "This problem has no test cases yet. Use Make tests with Claude, or add input on the Custom input tab.")); return; }
+  if(!n){ $("res").textContent = ""; $("res").appendChild(el("div", "note", "This problem has no test cases yet. Use Make tests with " + aiName + ", or add input on the Custom input tab.")); return; }
   setBusy(true); results = {};
   let firstFail = -1;
   for(let i = 0; i < n; i++){
@@ -461,9 +461,41 @@ function showTab(which){
 $("t-prob").addEventListener("click", () => showTab("prob"));
 $("t-ai").addEventListener("click", () => showTab("ai"));
 
-/* ---------- Claude ---------- */
+/* ---------- Streamlit bridge (Groq runs server-side, the key never reaches this page) ---------- */
+function toParent(type, data){ window.parent.postMessage(Object.assign({isStreamlitMessage:true, type:type}, data), "*"); }
+function streamlitSample(){
+  if(window.parent === window) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const pending = new Map();
+    function send(messages, json, signal){
+      return new Promise((res, rej) => {
+        const id = Date.now() + "-" + Math.random().toString(36).slice(2);
+        const done = () => { clearTimeout(timer); pending.delete(id); };
+        const timer = setTimeout(() => { done(); rej({code:"timeout"}); }, 90000);
+        pending.set(id, r => { done(); r.error ? rej({code:r.error}) : res(r.text); });
+        if(signal) signal.addEventListener("abort", () => { done(); rej({code:"cancelled"}); });
+        toParent("streamlit:setComponentValue", {value:{id:id, messages:messages, json:json}, dataType:"json"});
+      });
+    }
+    const api = async (messages, opts) => ({text: await send(messages, false, opts && opts.signal)});
+    api.json = async prompt => JSON.parse(await send([{role:"user", content:prompt}], true));
+    window.addEventListener("message", e => {
+      if(e.source !== window.parent || !e.data || e.data.type !== "streamlit:render") return;
+      const args = e.data.args || {};
+      const f = args.reply && pending.get(args.reply.id);
+      if(f) f(args.reply);
+      resolve(args.ai ? api : null);
+    });
+    toParent("streamlit:componentReady", {apiVersion:1});
+    toParent("streamlit:setFrameHeight", {height:920});
+    setTimeout(() => resolve(null), 8000);
+  });
+}
+
+/* ---------- Claude, or Groq on Streamlit ---------- */
+let aiName = "Claude";
 let sample = null, turns = [], ctl = null;
-const RULES = "You are the coding mentor inside a LeetCode-style practice tool. The student, Ansh, is learning DSA in Python and writes the ENTIRE program himself: read stdin, solve, print to stdout. He writes brief, informal messages and wants short, direct, simple answers with no preamble. Rules: (1) On a first hint request give only a nudge, not the algorithm in full. Go one step deeper on each follow-up. (2) When he asks to review code, name the exact bug and the line, and explain why, but do not rewrite the whole thing unless he asks. (3) Only when he asks for the answer or solution, give a complete working stdin/stdout Python program plus a short line-by-line explanation and a small dry run. (4) If a test failed, use the failing input, expected and actual output below to find the cause. (5) Plain text, short paragraphs, code in fenced blocks. Explain new syntax in one line when you use it.";
+const RULES = "You are the coding mentor inside a LeetCode-style practice tool. The student is learning DSA in Python and writes the ENTIRE program: read stdin, solve, print to stdout. The student wants short, direct, simple answers with no preamble. Rules: (1) On a first hint request give only a nudge, not the algorithm in full. Go one step deeper on each follow-up. (2) When asked to review code, name the exact bug and the line, and explain why, but do not rewrite the whole thing unless asked. (3) Only when asked for the answer or solution, give a complete working stdin/stdout Python program plus a short line-by-line explanation and a small dry run. (4) If a test failed, use the failing input, expected and actual output below to find the cause. (5) Plain text, short paragraphs, code in fenced blocks. Explain new syntax in one line when you use it.";
 const QUICK = {
   hint: "Give me a small hint for this problem. No code yet.",
   review: "Review my current code. Tell me what is wrong or what could be better, without rewriting all of it.",
@@ -476,7 +508,7 @@ function ctxBlock(){
   const stmt = p.custom ? customP.statement : p.statement.join("\n");
   return "[Problem] " + (p.custom ? p.title : p.num + ". " + p.title + " (" + p.diff + ")") + "\n" + stmt.slice(0, 6000) +
     "\nInput format: " + (p.inFmt || "n/a") + "\nOutput format: " + (p.outFmt || "n/a") +
-    "\n\n[His current code]\n" + codeEl.value.slice(0, 8000) +
+    "\n\n[Student's current code]\n" + codeEl.value.slice(0, 8000) +
     "\n\n[Last run]\n" + (lastRun || "Not run yet.");
 }
 function renderMsg(node, text){
@@ -512,7 +544,7 @@ async function askClaude(text){
     turns.push({role:"user", content:text}, {role:"assistant", content:reply});
   }catch(e){
     if(e && e.text) renderMsg(bubble, e.text + "\n\n(stopped)");
-    else renderMsg(bubble, e && e.code === "cancelled" ? "Stopped." : e && e.code === "rate_limited" ? "Too many requests right now. Try again in a bit." : e && e.code === "not_granted" ? "Claude access was not allowed for this page." : "Claude could not answer. Try again.");
+    else renderMsg(bubble, e && e.code === "cancelled" ? "Stopped." : e && e.code === "rate_limited" ? "Too many requests right now. Try again in a bit." : e && e.code === "not_granted" ? aiName + " access was not allowed for this page." : aiName + " could not answer. Try again.");
   }finally{
     $("sendBtn").hidden = false; $("stopBtn").hidden = true; ctl = null;
   }
@@ -522,7 +554,7 @@ async function genTests(){
   const stmt = customP.statement.trim();
   const st = $("genStatus");
   if(stmt.length < 20){ st.textContent = "Paste the problem statement first."; return; }
-  $("genBtn").disabled = true; st.textContent = "Claude is writing the cases...";
+  $("genBtn").disabled = true; st.textContent = aiName + " is writing the cases...";
   const prompt = "Turn this LeetCode problem into a standard-input/standard-output Python task for a practice tool.\n" +
     "Reply with only one JSON object: {\"title\": string, \"input_format\": string, \"output_format\": string, \"tests\": [{\"input\": string, \"expected\": string}]}.\n" +
     "Rules: choose a simple stdin layout (first line sizes, then values, one line each). Lists print as space separated values. Booleans print as True or False. If the original problem edits an array in place or returns a list of lists, say exactly how to print it so the output is deterministic. Give 6 tests: the problem's own examples first, then edge cases. Work out every expected output step by step and double-check it. Use \\n for line breaks inside strings.\n\nProblem:\n" + stmt.slice(0, 8000);
@@ -537,7 +569,7 @@ async function genTests(){
     cur = getProblem(CUSTOM_ID); sel = 0; results = {}; refreshSelect(); renderProblem(); renderCases(); renderResult();
     $("genStatus").textContent = "Done. " + tests.length + " cases ready.";
   }catch(e){
-    st.textContent = e && e.code === "not_granted" ? "Claude access was not allowed." : "Could not make tests. Try again, or shorten the statement.";
+    st.textContent = e && e.code === "not_granted" ? aiName + " access was not allowed." : "Could not make tests. Try again, or shorten the statement.";
     const b = $("genBtn"); if(b) b.disabled = false;
   }
 }
@@ -553,7 +585,12 @@ $("stopBtn").addEventListener("click", () => ctl && ctl.abort());
   addMsg("assistant", "I can give hints, review your code, or explain why a case failed. I only give the full answer when you ask for it.");
   (async () => {
     try{ sample = window.claude && window.claude.use ? await window.claude.use("sample") : null; }catch(e){ sample = null; }
-    if(!sample){ $("quick").hidden = true; document.querySelector(".send").hidden = true; addMsg("assistant", "Claude help is not available in this view. Run and Submit still work."); }
+    if(!sample){
+      sample = await streamlitSample();
+      if(sample){ aiName = "AI"; $("t-ai").textContent = "Ask AI"; $("ask").setAttribute("aria-label", "Message the AI"); }
+    }
+    if(cur.custom) renderProblem();
+    if(!sample){ $("quick").hidden = true; document.querySelector(".send").hidden = true; addMsg("assistant", "AI help is not available in this view. Run and Submit still work."); }
   })();
 })();
 </script>
