@@ -441,6 +441,7 @@ function refreshSelect(){
   $("prog").textContent = done + " / " + PROBLEMS.length + " solved";
 }
 function openProblem(id){
+  disarmReset();
   cur = getProblem(id); sel = 0; results = {}; lastRun = "";
   codeEl.value = codes[cur.id] != null ? codes[cur.id] : STARTER;
   updGut(); refreshSelect(); renderProblem(); renderCases(); renderResult();
@@ -449,8 +450,15 @@ function openProblem(id){
 $("prob").addEventListener("change", e => openProblem(e.target.value));
 $("runBtn").addEventListener("click", runSelected);
 $("subBtn").addEventListener("click", submitAll);
+// Two clicks instead of confirm(), which the claude.ai artifact frame blocks.
+let resetArmed = null, resetTimer = 0;   // resetArmed: id of the problem awaiting the second click
+function disarmReset(){ clearTimeout(resetTimer); resetArmed = null; $("resetBtn").textContent = "Reset"; }
 $("resetBtn").addEventListener("click", () => {
-  if(codeEl.value.trim() && codeEl.value !== STARTER && !confirm("Clear your code for this problem?")) return;
+  if(codeEl.value.trim() && codeEl.value !== STARTER && resetArmed !== cur.id){
+    disarmReset(); resetArmed = cur.id; $("resetBtn").textContent = "Click again to clear";
+    resetTimer = setTimeout(disarmReset, 3000); return;
+  }
+  disarmReset();
   codeEl.value = STARTER; codeEl.dispatchEvent(new Event("input"));
 });
 function showTab(which){
