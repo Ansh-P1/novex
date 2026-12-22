@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Novex</title>
+<meta name="claude:search" content="A LeetCode-style practice editor where you write the whole Python program yourself: read input, solve, print the answer. Runs your code in the browser against test cases, shows Accepted or Wrong Answer, and has an Ask Claude panel for hints and code review. Starts with array problems.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout idea: full-height two-pane workbench. Left: problem and Claude. Right: editor over test results. */
+  :root{
+    --bg:#eef0f5; --panel:#ffffff; --panel2:#f6f7fb; --line:#dcdfe9; --ink:#1a1f2e; --mute:#667089;
+    --accent:#4452d6; --accent-ink:#ffffff; --ok:#16845b; --bad:#c43a3a; --warn:#b36b00;
+    --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace; --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,sans-serif;
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --bg:#0f1219; --panel:#171b26; --panel2:#1d2230; --line:#2a3042; --ink:#e4e8f2; --mute:#8d97b2;
+    --accent:#8c98ff; --accent-ink:#10131c; --ok:#3fcf8e; --bad:#ff7b7b; --warn:#f0b24a; color-scheme:dark;}}
+  :root[data-theme="dark"]{
+    --bg:#0f1219; --panel:#171b26; --panel2:#1d2230; --line:#2a3042; --ink:#e4e8f2; --mute:#8d97b2;
+    --accent:#8c98ff; --accent-ink:#10131c; --ok:#3fcf8e; --bad:#ff7b7b; --warn:#f0b24a; color-scheme:dark;}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);display:flex;flex-direction:column}
+  button,select,textarea,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-weight:600;letter-spacing:.2px;margin-right:6px}
+  select{padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);max-width:100%;min-width:0}
+  .chip{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+  .chip.ready{color:var(--ok);border-color:var(--ok)}
+  .chip.fail{color:var(--bad);border-color:var(--bad)}
+  .sp{flex:1}
+  main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(300px,42%) 1fr;gap:12px;padding:12px 16px 16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+  .right{display:grid;grid-template-rows:minmax(220px,1.35fr) minmax(190px,1fr);gap:12px;min-height:0;min-width:0}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);padding:6px 8px;background:var(--panel2)}
+  .tabs button,.bar button{border:0;background:none;padding:5px 11px;border-radius:7px;color:var(--mute)}
+  .tabs button[aria-selected="true"]{background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+  .scroll{overflow:auto;padding:14px 16px;flex:1;min-height:0}
+  h1{font-size:18px;margin:0 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .pill{font-size:12px;padding:1px 9px;border-radius:99px;border:1px solid currentColor}
+  .Easy{color:var(--ok)} .Medium{color:var(--warn)} .Hard{color:var(--bad)}
+  .lc{font-size:13px;color:var(--accent)}
+  .scroll p{margin:8px 0;max-width:68ch}
+  .fmt{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;font-family:var(--mono);font-size:12.5px;white-space:pre-wrap}
+  .fmt b{display:block;font-family:var(--sans);font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--mute);margin-bottom:2px}
+  .ex{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+  .ex .fmt{margin:0}
+  .note{font-size:12px;color:var(--mute)}
+  .bar{display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .btn{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:6px 12px;color:var(--ink)}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:500}
+  .btn:disabled{opacity:.5;cursor:default}
+  .editor{flex:1;min-height:0;display:flex;position:relative;background:var(--panel)}
+  #gut{width:44px;flex:none;overflow:hidden;text-align:right;padding:12px 8px 12px 0;color:var(--mute);background:var(--panel2);border-right:1px solid var(--line);font:13px/1.55 var(--mono);white-space:pre;user-select:none}
+  #code{flex:1;min-width:0;border:0;resize:none;outline:none;padding:12px;background:transparent;font:13px/1.55 var(--mono);tab-size:4;white-space:pre;overflow:auto}
+  .cases{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .cases button{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:3px 10px;font-size:13px}
+  .cases button[aria-selected="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .cases button.pass::before{content:"\2713 ";color:var(--ok)} .cases button.fail::before{content:"\2717 ";color:var(--bad)}
+  .res{padding:10px 12px;overflow:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+  .verdict{font-weight:600}
+  .verdict.ok{color:var(--ok)} .verdict.bad{color:var(--bad)} .verdict.warn{color:var(--warn)}
+  .io{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .io div{min-width:0}
+  .io label{display:block;font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--mute);margin-bottom:2px}
+  .io pre,.io textarea{margin:0;width:100%;min-height:54px;max-height:140px;overflow:auto;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:12.5px/1.45 var(--mono);white-space:pre-wrap;word-break:break-word}
+  .io textarea{resize:vertical}
+  .err{color:var(--bad)}
+  /* Claude panel */
+  #chat{display:flex;flex-direction:column;flex:1;min-height:0}
+  #log{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+  .msg{max-width:100%;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:var(--panel2)}
+  .msg.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .msg p{margin:0 0 6px;white-space:pre-wrap;word-break:break-word} .msg p:last-child{margin:0}
+  .msg pre{margin:6px 0;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:auto;font:12.5px/1.45 var(--mono);color:var(--ink)}
+  .quick{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--line)}
+  .quick button{border:1px solid var(--line);background:var(--panel2);border-radius:99px;padding:3px 11px;font-size:13px}
+  .quick button:hover{border-color:var(--accent)}
+  .send{display:flex;gap:8px;padding:8px 12px 12px}
+  .send textarea{flex:1;min-width:0;resize:none;height:38px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+  .stack{display:flex;flex-direction:column;gap:8px}
+  #stmt{width:100%;min-height:150px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font:13px/1.5 var(--sans);resize:vertical}
+  @media (max-width:860px){
+    html,body{height:auto} body{display:block}
+    main{display:flex;flex-direction:column}
+    .card.left{min-height:420px;max-height:80vh}
+    .right{grid-template-rows:none;display:flex;flex-direction:column}
+    .card.ed{min-height:340px} .card.te{min-height:320px}
+    .io{grid-template-columns:1fr}
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Novex</span>
+  <label for="prob" class="note">Problem</label>
+  <select id="prob"></select>
+  <span class="chip" id="rt">Python loading...</span>
+  <span class="sp"></span>
+  <span class="chip" id="prog"></span>
+</header>
+
+<main>
+  <section class="card left" aria-label="Problem and Claude">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-prob" aria-selected="true" aria-controls="pane-prob">Problem</button>
+      <button role="tab" id="t-ai" aria-selected="false" aria-controls="pane-ai">Ask Claude</button>
+    </div>
+    <div class="scroll" id="pane-prob" role="tabpanel"></div>
+    <div id="pane-ai" role="tabpanel" hidden style="display:none;flex:1;min-height:0;flex-direction:column">
+      <div id="chat">
+        <div id="log"></div>
+        <div class="quick" id="quick">
+          <button data-q="hint">Hint</button>
+          <button data-q="review">Review my code</button>
+          <button data-q="why">Why did it fail?</button>
+          <button data-q="approach">Explain approach</button>
+          <button data-q="answer">Show answer</button>
+        </div>
+        <div class="send">
+          <textarea id="ask" rows="1" placeholder="Ask anything about this problem..." aria-label="Message Claude"></textarea>
+          <button class="btn primary" id="sendBtn">Send</button>
+          <button class="btn" id="stopBtn" hidden>Stop</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="right">
+    <div class="card ed">
+      <div class="bar">
+        <button class="btn primary" id="runBtn" title="Ctrl+Enter">Run</button>
+        <button class="btn" id="subBtn">Submit all cases</button>
+        <button class="btn" id="resetBtn">Reset</button>
+        <span class="sp"></span>
+        <span class="note">Python 3 | write the whole program | Ctrl+Enter runs</span>
+      </div>
+      <div class="editor">
+        <div id="gut" aria-hidden="true">1</div>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code editor"></textarea>
+      </div>
+    </div>
+    <div class="card te">
+      <div class="cases" id="cases" role="tablist"></div>
+      <div class="res" id="res"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const PROBLEMS = [{"id": "217", "num": 217, "title": "Contains Duplicate", "slug": "contains-duplicate", "diff": "Easy", "statement": ["Given a list of integers nums, print True if any value appears at least twice, and False if every element is distinct."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "True or False.", "tests": [{"input": "4\n1 2 3 1", "expected": "True"}, {"input": "4\n1 2 3 4", "expected": "False"}, {"input": "10\n1 1 1 3 3 4 3 2 4 2", "expected": "True"}, {"input": "1\n7", "expected": "False"}, {"input": "5\n-1 -2 -3 -4 -1", "expected": "True"}]}, {"id": "1480", "num": 1480, "title": "Running Sum of 1d Array", "slug": "running-sum-of-1d-array", "diff": "Easy", "statement": ["Given a list nums, print its running sum: the i-th value is the sum of nums[0] up to nums[i]."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "n integers separated by spaces.", "tests": [{"input": "4\n1 2 3 4", "expected": "1 3 6 10"}, {"input": "5\n1 1 1 1 1", "expected": "1 2 3 4 5"}, {"input": "5\n3 1 2 10 1", "expected": "3 4 6 16 17"}, {"input": "1\n-5", "expected": "-5"}, {"input": "4\n0 0 0 0", "expected": "0 0 0 0"}]}, {"id": "485", "num": 485, "title": "Max Consecutive Ones", "slug": "max-consecutive-ones", "diff": "Easy", "statement": ["Given a list of 0s and 1s, print the maximum number of consecutive 1s."], "inFmt": "Line 1: n.\nLine 2: n values (0 or 1).", "outFmt": "One integer.", "tests": [{"input": "6\n1 1 0 1 1 1", "expected": "3"}, {"input": "5\n1 0 1 1 0", "expected": "2"}, {"input": "3\n0 0 0", "expected": "0"}, {"input": "4\n1 1 1 1", "expected": "4"}, {"input": "1\n1", "expected": "1"}]}, {"id": "136", "num": 136, "title": "Single Number", "slug": "single-number", "diff": "Easy", "statement": ["Every element in nums appears twice except one, which appears once. Print the one that appears once."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "One integer.", "tests": [{"input": "3\n2 2 1", "expected": "1"}, {"input": "5\n4 1 2 1 2", "expected": "4"}, {"input": "1\n1", "expected": "1"}, {"input": "7\n-1 5 5 -1 9 3 3", "expected": "9"}, {"input": "5\n0 8 8 0 6", "expected": "6"}]}, {"id": "169", "num": 169, "title": "Majority Element", "slug": "majority-element", "diff": "Easy", "statement": ["Print the element that appears more than n/2 times. It is guaranteed to exist."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "One integer.", "tests": [{"input": "3\n3 2 3", "expected": "3"}, {"input": "7\n2 2 1 1 1 2 2", "expected": "2"}, {"input": "1\n5", "expected": "5"}, {"input": "5\n-1 -1 -1 2 3", "expected": "-1"}, {"input": "9\n6 5 5 5 6 6 6 6 5", "expected": "6"}]}, {"id": "268", "num": 268, "title": "Missing Number", "slug": "missing-number", "diff": "Easy", "statement": ["nums holds n distinct numbers taken from the range 0 to n. Print the one number in that range that is missing."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "One integer.", "tests": [{"input": "3\n3 0 1", "expected": "2"}, {"input": "2\n0 1", "expected": "2"}, {"input": "9\n9 6 4 2 3 5 7 0 1", "expected": "8"}, {"input": "1\n0", "expected": "1"}, {"input": "4\n4 2 1 0", "expected": "3"}]}, {"id": "1", "num": 1, "title": "Two Sum", "slug": "two-sum", "diff": "Easy", "statement": ["Given a list of integers nums and an integer target, find the two numbers that add up to target and print their indices.", "Exactly one answer exists. You may not use the same element twice. Print the smaller index first."], "inFmt": "Line 1: n and target.\nLine 2: n integers.", "outFmt": "Two indices (0-based), separated by a space.", "tests": [{"input": "4 9\n2 7 11 15", "expected": "0 1"}, {"input": "3 6\n3 2 4", "expected": "1 2"}, {"input": "2 6\n3 3", "expected": "0 1"}, {"input": "5 -8\n-3 5 -5 1 2", "expected": "0 2"}, {"input": "6 10\n1 4 8 3 7 9", "expected": "0 5"}]}, {"id": "121", "num": 121, "title": "Best Time to Buy and Sell Stock", "slug": "best-time-to-buy-and-sell-stock", "diff": "Easy", "statement": ["prices[i] is the price of a stock on day i. Buy on one day and sell on a later day. Print the maximum profit, or 0 if no profit is possible."], "inFmt": "Line 1: n.\nLine 2: n prices.", "outFmt": "One integer.", "tests": [{"input": "6\n7 1 5 3 6 4", "expected": "5"}, {"input": "5\n7 6 4 3 1", "expected": "0"}, {"input": "1\n5", "expected": "0"}, {"input": "5\n2 4 1 7 3", "expected": "6"}, {"input": "4\n3 3 3 3", "expected": "0"}]}, {"id": "283", "num": 283, "title": "Move Zeroes", "slug": "move-zeroes", "diff": "Easy", "statement": ["Move all 0s to the end of the list while keeping the order of the non-zero elements. Print the resulting list.", "Try to do it in place with two pointers, then print the list."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "n integers separated by spaces.", "tests": [{"input": "5\n0 1 0 3 12", "expected": "1 3 12 0 0"}, {"input": "1\n0", "expected": "0"}, {"input": "4\n1 2 3 4", "expected": "1 2 3 4"}, {"input": "5\n0 0 0 0 1", "expected": "1 0 0 0 0"}, {"input": "6\n4 0 5 0 0 6", "expected": "4 5 6 0 0 0"}]}, {"id": "27", "num": 27, "title": "Remove Element", "slug": "remove-element", "diff": "Easy", "statement": ["Remove every occurrence of val from nums. Keep the other elements in their original order.", "Print k, the number of elements left, then on the next line print those k elements."], "inFmt": "Line 1: n and val.\nLine 2: n integers.", "outFmt": "Line 1: k.\nLine 2: the first k elements.", "tests": [{"input": "4 3\n3 2 2 3", "expected": "2\n2 2"}, {"input": "8 2\n0 1 2 2 3 0 4 2", "expected": "5\n0 1 3 0 4"}, {"input": "3 5\n1 2 3", "expected": "3\n1 2 3"}, {"input": "4 1\n1 1 2 1", "expected": "1\n2"}, {"input": "5 9\n9 8 9 7 9", "expected": "2\n8 7"}]}, {"id": "26", "num": 26, "title": "Remove Duplicates from Sorted Array", "slug": "remove-duplicates-from-sorted-array", "diff": "Easy", "statement": ["nums is sorted in non-decreasing order. Remove duplicates so each value appears once, keeping the relative order.", "Print k, the number of unique values, then on the next line print those k values."], "inFmt": "Line 1: n.\nLine 2: n sorted integers.", "outFmt": "Line 1: k.\nLine 2: the unique values.", "tests": [{"input": "3\n1 1 2", "expected": "2\n1 2"}, {"input": "10\n0 0 1 1 1 2 2 3 3 4", "expected": "5\n0 1 2 3 4"}, {"input": "1\n8", "expected": "1\n8"}, {"input": "4\n5 5 5 5", "expected": "1\n5"}, {"input": "6\n-3 -3 0 0 2 9", "expected": "4\n-3 0 2 9"}]}, {"id": "88", "num": 88, "title": "Merge Sorted Array", "slug": "merge-sorted-array", "diff": "Easy", "statement": ["You get two sorted lists nums1 (m values) and nums2 (n values). Merge them into one sorted list and print it."], "inFmt": "Line 1: m and n.\nLine 2: m sorted integers.\nLine 3: n sorted integers.", "outFmt": "m + n integers separated by spaces.", "tests": [{"input": "3 3\n1 2 3\n2 5 6", "expected": "1 2 2 3 5 6"}, {"input": "1 1\n1\n2", "expected": "1 2"}, {"input": "2 3\n4 5\n1 2 3", "expected": "1 2 3 4 5"}, {"input": "3 2\n-1 0 3\n-2 4", "expected": "-2 -1 0 3 4"}, {"input": "2 2\n1 1\n1 1", "expected": "1 1 1 1"}]}, {"id": "66", "num": 66, "title": "Plus One", "slug": "plus-one", "diff": "Easy", "statement": ["A large integer is given as a list of digits, most significant digit first. Add one to it and print the resulting digits."], "inFmt": "Line 1: n.\nLine 2: n digits.", "outFmt": "The digits of the new number, separated by spaces.", "tests": [{"input": "3\n1 2 3", "expected": "1 2 4"}, {"input": "4\n4 3 2 1", "expected": "4 3 2 2"}, {"input": "1\n9", "expected": "1 0"}, {"input": "3\n9 9 9", "expected": "1 0 0 0"}, {"input": "4\n1 0 0 9", "expected": "1 0 1 0"}]}, {"id": "53", "num": 53, "title": "Maximum Subarray", "slug": "maximum-subarray", "diff": "Medium", "statement": ["Find the contiguous subarray (at least one element) with the largest sum and print that sum."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "One integer.", "tests": [{"input": "9\n-2 1 -3 4 -1 2 1 -5 4", "expected": "6"}, {"input": "1\n1", "expected": "1"}, {"input": "5\n5 4 -1 7 8", "expected": "23"}, {"input": "3\n-3 -1 -2", "expected": "-1"}, {"input": "6\n2 -1 2 -1 2 -10", "expected": "4"}]}, {"id": "238", "num": 238, "title": "Product of Array Except Self", "slug": "product-of-array-except-self", "diff": "Medium", "statement": ["Print a list answer where answer[i] is the product of all elements of nums except nums[i].", "Do it without using division, in O(n) time."], "inFmt": "Line 1: n.\nLine 2: n integers.", "outFmt": "n integers separated by spaces.", "tests": [{"input": "4\n1 2 3 4", "expected": "24 12 8 6"}, {"input": "5\n-1 1 0 -3 3", "expected": "0 0 9 0 0"}, {"input": "2\n5 7", "expected": "7 5"}, {"input": "4\n0 0 2 3", "expected": "0 0 0 0"}, {"input": "3\n2 -2 2", "expected": "-4 4 -4"}]}, {"id": "75", "num": 75, "title": "Sort Colors", "slug": "sort-colors", "diff": "Medium", "statement": ["nums contains only 0, 1 and 2. Sort it in place so equal values sit together in the order 0, 1, 2, then print it.", "Try to do it in one pass without using sort()."], "inFmt": "Line 1: n.\nLine 2: n values (0, 1 or 2).", "outFmt": "n integers separated by spaces.", "tests": [{"input": "6\n2 0 2 1 1 0", "expected": "0 0 1 1 2 2"}, {"input": "3\n2 0 1", "expected": "0 1 2"}, {"input": "1\n0", "expected": "0"}, {"input": "5\n1 1 1 0 2", "expected": "0 1 1 1 2"}, {"input": "7\n2 2 2 1 0 0 1", "expected": "0 0 1 1 2 2 2"}]}, {"id": "11", "num": 11, "title": "Container With Most Water", "slug": "container-with-most-water", "diff": "Medium", "statement": ["height[i] is the height of a vertical line at position i. Pick two lines that, together with the x-axis, hold the most water.", "Print the maximum amount of water (width times the shorter height)."], "inFmt": "Line 1: n.\nLine 2: n heights.", "outFmt": "One integer.", "tests": [{"input": "9\n1 8 6 2 5 4 8 3 7", "expected": "49"}, {"input": "2\n1 1", "expected": "1"}, {"input": "4\n4 3 2 1", "expected": "4"}, {"input": "5\n2 3 4 5 18", "expected": "9"}, {"input": "6\n1 2 4 3 3 2", "expected": "8"}]}];
+const TIME_LIMIT = 4000;
+const RUNNER = [
+"import sys, io, json, traceback, linecache",
+"def run_user(code, inp):",
+"    old = (sys.stdin, sys.stdout, sys.stderr)",
+"    out, err = io.StringIO(), io.StringIO()",
+"    sys.stdin = io.StringIO(inp); sys.stdout = out; sys.stderr = err",
+"    msg = ''",
+"    linecache.cache['main.py'] = (len(code), None, code.splitlines(True), 'main.py')",
+"    try:",
+"        exec(compile(code, 'main.py', 'exec'), {'__name__': '__main__'})",
+"    except SystemExit:",
+"        pass",
+"    except BaseException as e:",
+"        tb = e.__traceback__.tb_next if e.__traceback__ else None",
+"        msg = ''.join(traceback.format_exception(type(e), e, tb))",
+"    finally:",
+"        sys.stdin, sys.stdout, sys.stderr = old",
+"    o = out.getvalue()",
+"    return json.dumps([o[:20000], (err.getvalue() + msg)[:6000]])"
+].join("\n");
+
+const WORKER_SRC = [
+"importScripts('https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js');",
+"let runner=null;",
+"onmessage=async(ev)=>{const m=ev.data;",
+" if(m.type==='init'){try{const py=await loadPyodide();py.runPython(m.runner);runner=py.globals.get('run_user');postMessage({type:'ready'});}catch(e){postMessage({type:'fatal',message:String(e&&e.message||e)});}return;}",
+" if(m.type==='run'){try{postMessage({type:'result',id:m.id,res:JSON.parse(runner(m.code,m.input))});}catch(e){postMessage({type:'result',id:m.id,res:['',String(e&&e.message||e)]});}}",
+"};"
+].join("\n");
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+let codes = store.get("pcg-code-v1", {});
+let solved = store.get("pcg-solved-v1", {});
+let customP = store.get("pcg-custom-v1", {statement:"", title:"My LeetCode problem", inFmt:"", outFmt:"", tests:[]});
+const CUSTOM_ID = "custom";
+const STARTER = "# Write the whole program: read the input, solve it, print the answer.\n\n";
+
+let cur = null;            // current problem
+let sel = 0;               // selected case index (== tests.length means scratch)
+let results = {};          // per-case result for current problem
+let scratch = {};          // per-problem scratch {input, expected}
+let busy = false;
+let lastRun = "";
+
+function allProblems(){
+  const custom = {id:CUSTOM_ID, num:"", title:customP.title || "Custom problem", slug:"", diff:"", statement:[], inFmt:customP.inFmt, outFmt:customP.outFmt, tests:customP.tests, custom:true};
+  return PROBLEMS.concat([custom]);
+}
+function getProblem(id){ return allProblems().find(p => p.id === id) || PROBLEMS[0]; }
+
+/* ---------- Python runtime ---------- */
+let rt = null;
+function setChip(state){
+  const c = $("rt");
+  c.className = "chip " + (state === "ready" ? "ready" : state === "fail" ? "fail" : "");
+  c.textContent = state === "ready" ? "Python ready" : state === "fail" ? "Python failed to load" : state === "restart" ? "Restarting Python..." : "Python loading...";
+}
+function startRuntime(){
+  let w;
+  const o = {ready:false, n:0, waiters:new Map()};
+  o.readyP = new Promise((res, rej) => { o.res = res; o.rej = rej; });
+  o.readyP.catch(() => {});
+  try{
+    const url = URL.createObjectURL(new Blob([WORKER_SRC], {type:"text/javascript"}));
+    w = new Worker(url);
+  }catch(e){ o.rej(e); setChip("fail"); return o; }
+  o.w = w;
+  w.onmessage = ev => {
+    const m = ev.data;
+    if(m.type === "ready"){ o.ready = true; o.res(true); if(rt === o) setChip("ready"); }
+    else if(m.type === "fatal"){ o.rej(new Error(m.message)); if(rt === o) setChip("fail"); }
+    else if(m.type === "result"){ const f = o.waiters.get(m.id); if(f){ o.waiters.delete(m.id); f(m.res); } }
+  };
+  w.onerror = () => { o.rej(new Error("worker error")); if(rt === o) setChip("fail"); };
+  w.postMessage({type:"init", runner:RUNNER});
+  return o;
+}
+async function runCode(code, input){
+  if(!rt) return {out:"", err:"Python runtime is not available."};
+  const me = rt;
+  try{ await me.readyP; }catch(e){ return {out:"", err:"Python could not load (it needs access to cdn.jsdelivr.net). " + e.message}; }
+  const id = ++me.n;
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      me.waiters.delete(id);
+      try{ me.w.terminate(); }catch(e){}
+      if(rt === me){ setChip("restart"); rt = startRuntime(); }
+      resolve({out:"", err:"", tle:true});
+    }, TIME_LIMIT);
+    me.waiters.set(id, res => { clearTimeout(timer); resolve({out:res[0], err:res[1]}); });
+    me.w.postMessage({type:"run", id, code, input});
+  });
+}
+function norm(s){
+  const lines = String(s).replace(/\r/g, "").split("\n").map(l => l.replace(/\s+$/, ""));
+  while(lines.length && lines[lines.length-1] === "") lines.pop();
+  return lines.join("\n");
+}
+
+/* ---------- editor ---------- */
+const codeEl = $("code"), gut = $("gut");
+function updGut(){
+  const n = codeEl.value.split("\n").length;
+  let s = ""; for(let i = 1; i <= n; i++) s += i + "\n";
+  gut.textContent = s; gut.scrollTop = codeEl.scrollTop;
+}
+codeEl.addEventListener("scroll", () => { gut.scrollTop = codeEl.scrollTop; });
+codeEl.addEventListener("input", () => { updGut(); codes[cur.id] = codeEl.value; store.set("pcg-code-v1", codes); });
+codeEl.addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); runSelected(); return; }
+  if(e.key === "Tab" && !e.shiftKey){
+    e.preventDefault(); codeEl.setRangeText("    ", codeEl.selectionStart, codeEl.selectionEnd, "end");
+    codeEl.dispatchEvent(new Event("input")); return;
+  }
+  if(e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey){
+    const v = codeEl.value, pos = codeEl.selectionStart;
+    const ls = v.lastIndexOf("\n", pos - 1) + 1;
+    const line = v.slice(ls, pos);
+    let indent = (line.match(/^\s*/) || [""])[0];
+    if(/:\s*$/.test(line)) indent += "    ";
+    e.preventDefault(); codeEl.setRangeText("\n" + indent, pos, codeEl.selectionEnd, "end");
+    codeEl.dispatchEvent(new Event("input"));
+  }
+});
+
+/* ---------- problem pane ---------- */
+function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
+function fmtBox(label, text){ const d = el("div", "fmt"); d.appendChild(el("b", null, label)); d.appendChild(document.createTextNode(text)); return d; }
+
+function renderProblem(){
+  const box = $("pane-prob"); box.textContent = "";
+  const p = cur;
+  const h = el("h1");
+  if(p.custom){
+    h.appendChild(document.createTextNode(p.title));
+  }else{
+    h.appendChild(document.createTextNode(p.num + ". " + p.title));
+    h.appendChild(el("span", "pill " + p.diff, p.diff));
+  }
+  box.appendChild(h);
+  if(p.slug){
+    const a = el("a", "lc", "Open on LeetCode");
+    a.href = "https://leetcode.com/problems/" + p.slug + "/"; a.target = "_blank"; a.rel = "noopener";
+    box.appendChild(a);
+  }
+  if(p.custom){
+    const info = el("p", "note", "Paste any LeetCode problem here. Claude turns it into an input/output task and writes test cases for it. This tool cannot log in to LeetCode or submit there, so check the AI-made cases against the examples on the real page.");
+    box.appendChild(info);
+    const t = el("input"); t.id = "ctitle"; t.value = customP.title; t.setAttribute("aria-label", "Problem title");
+    t.style.cssText = "width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);margin-bottom:8px";
+    t.addEventListener("input", () => { customP.title = t.value; store.set("pcg-custom-v1", customP); refreshSelect(); });
+    box.appendChild(t);
+    const s = el("textarea"); s.id = "stmt"; s.value = customP.statement; s.placeholder = "Paste the problem statement and its examples here...";
+    s.setAttribute("aria-label", "Problem statement");
+    s.addEventListener("input", () => { customP.statement = s.value; store.set("pcg-custom-v1", customP); });
+    box.appendChild(s);
+    const row = el("div", "bar"); row.style.padding = "8px 0";
+    const g = el("button", "btn primary", "Make tests with Claude"); g.id = "genBtn";
+    g.addEventListener("click", genTests); row.appendChild(g);
+    const st = el("span", "note", ""); st.id = "genStatus"; row.appendChild(st);
+    box.appendChild(row);
+    if(p.inFmt) box.appendChild(fmtBox("Input format", p.inFmt));
+    if(p.outFmt) box.appendChild(fmtBox("Output format", p.outFmt));
+    if(p.tests.length) box.appendChild(el("p", "note", p.tests.length + " AI-made cases. Claude can get an expected answer wrong, so compare them with LeetCode's own examples."));
+    return;
+  }
+  p.statement.forEach(t => box.appendChild(el("p", null, t)));
+  box.appendChild(fmtBox("Input format", p.inFmt));
+  box.appendChild(fmtBox("Output format", p.outFmt));
+  box.appendChild(el("p", "note", "Example"));
+  const ex = el("div", "ex");
+  ex.appendChild(fmtBox("Input", p.tests[0].input));
+  ex.appendChild(fmtBox("Output", p.tests[0].expected));
+  box.appendChild(ex);
+  box.appendChild(el("p", "note", "You write everything: read with input() or sys.stdin, solve, and print. Other cases are in the panel on the right."));
+}
+
+/* ---------- cases and results ---------- */
+function renderCases(){
+  const c = $("cases"); c.textContent = "";
+  const n = cur.tests.length;
+  for(let i = 0; i <= n; i++){
+    const b = el("button", null, i < n ? "Case " + (i+1) : "Custom input");
+    b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === sel));
+    const r = results[i]; if(r && i < n) b.classList.add(r.pass ? "pass" : "fail");
+    b.addEventListener("click", () => { sel = i; renderCases(); renderResult(); });
+    c.appendChild(b);
+  }
+}
+function ioBox(label, node){ const d = el("div"); d.appendChild(el("label", null, label)); d.appendChild(node); return d; }
+function renderResult(){
+  const res = $("res"); res.textContent = "";
+  const n = cur.tests.length, isScratch = sel === n;
+  const r = results[sel];
+  const sc = scratch[cur.id] || (scratch[cur.id] = {input:"", expected:""});
+  const io = el("div", "io");
+  if(isScratch){
+    const ti = el("textarea"); ti.value = sc.input; ti.setAttribute("aria-label", "Custom input"); ti.placeholder = "Paste input exactly as the program should read it";
+    ti.addEventListener("input", () => { sc.input = ti.value; });
+    const te = el("textarea"); te.value = sc.expected; te.setAttribute("aria-label", "Expected output (optional)"); te.placeholder = "Optional: expected output";
+    te.addEventListener("input", () => { sc.expected = te.value; });
+    io.appendChild(ioBox("Input", ti)); io.appendChild(ioBox("Expected (optional)", te));
+  }else{
+    io.appendChild(ioBox("Input", el("pre", null, cur.tests[sel].input)));
+    io.appendChild(ioBox("Expected", el("pre", null, cur.tests[sel].expected)));
+  }
+  const got = el("pre", r && (r.err && !r.tle) ? "err" : null, r ? (r.tle ? "" : (r.out + (r.err ? (r.out ? "\n" : "") + r.err : ""))) : "");
+  io.appendChild(ioBox("Your output", got));
+  if(r){
+    const v = el("div", "verdict " + (r.tle || r.error ? "warn" : r.pass === true ? "ok" : r.pass === false ? "bad" : ""), r.label);
+    res.appendChild(v);
+  }else{
+    res.appendChild(el("div", "note", isScratch ? "Type an input, then press Run." : "Press Run for this case, or Submit all cases."));
+  }
+  res.appendChild(io);
+}
+function verdictFor(test, run){
+  if(run.tle) return {label:"Time Limit Exceeded (over " + TIME_LIMIT/1000 + "s). Check for an infinite loop or a slow approach.", tle:true, pass:false, out:"", err:""};
+  if(run.err && !run.out && /Error|Exception|Traceback/.test(run.err)) return {label:"Runtime Error", error:true, pass:false, out:run.out, err:run.err};
+  if(run.err && /Traceback/.test(run.err)) return {label:"Runtime Error", error:true, pass:false, out:run.out, err:run.err};
+  if(test.expected == null || test.expected === "") return {label:"Ran. No expected output to compare.", pass:null, out:run.out, err:run.err};
+  const ok = norm(run.out) === norm(test.expected);
+  return {label: ok ? "Accepted" : "Wrong Answer", pass:ok, out:run.out, err:run.err};
+}
+function setBusy(b){ busy = b; ["runBtn","subBtn"].forEach(i => $(i).disabled = b); }
+
+async function runSelected(){
+  if(busy) return; setBusy(true);
+  const n = cur.tests.length;
+  const test = sel < n ? cur.tests[sel] : (scratch[cur.id] || {input:"", expected:""});
+  $("res").textContent = ""; $("res").appendChild(el("div", "note", "Running..."));
+  const run = await runCode(codeEl.value, test.input);
+  results[sel] = verdictFor(test, run);
+  lastRun = describeRun(sel, test, results[sel]);
+  setBusy(false); renderCases(); renderResult();
+}
+async function submitAll(){
+  if(busy) return;
+  const n = cur.tests.length;
+  if(!n){ $("res").textContent = ""; $("res").appendChild(el("div", "note", "This problem has no test cases yet. Use Make tests with Claude, or add input on the Custom input tab.")); return; }
+  setBusy(true); results = {};
+  let firstFail = -1;
+  for(let i = 0; i < n; i++){
+    $("res").textContent = ""; $("res").appendChild(el("div", "note", "Running case " + (i+1) + " of " + n + "..."));
+    const run = await runCode(codeEl.value, cur.tests[i].input);
+    results[i] = verdictFor(cur.tests[i], run);
+    renderCases();
+    if(!results[i].pass && firstFail < 0) firstFail = i;
+    if(results[i].tle) break;
+  }
+  const passed = Object.values(results).filter(r => r.pass).length;
+  if(firstFail < 0){
+    sel = n - 1; solved[cur.id] = true; store.set("pcg-solved-v1", solved);
+    lastRun = "All " + n + " cases passed (Accepted).";
+    results[sel].label = "Accepted. All " + n + " cases passed.";
+  }else{
+    sel = firstFail;
+    lastRun = describeRun(firstFail, cur.tests[firstFail], results[firstFail]) + " (" + passed + "/" + n + " cases passed)";
+    results[sel].label += "  |  " + passed + "/" + n + " cases passed";
+  }
+  setBusy(false); refreshSelect(); renderCases(); renderResult();
+}
+function describeRun(i, test, r){
+  return "Case " + (i+1) + ": " + r.label + "\nInput:\n" + test.input + "\nExpected:\n" + (test.expected || "(none)") + "\nGot:\n" + (r.out || "") + (r.err ? "\nError:\n" + r.err : "");
+}
+
+/* ---------- header, problem switching ---------- */
+function refreshSelect(){
+  const s = $("prob"); const keep = cur ? cur.id : null; s.textContent = "";
+  allProblems().forEach(p => {
+    const o = document.createElement("option"); o.value = p.id;
+    o.textContent = (solved[p.id] ? "\u2713 " : "") + (p.custom ? "Paste a LeetCode problem: " + p.title : p.num + ". " + p.title + " (" + p.diff + ")");
+    s.appendChild(o);
+  });
+  if(keep) s.value = keep;
+  const done = PROBLEMS.filter(p => solved[p.id]).length;
+  $("prog").textContent = done + " / " + PROBLEMS.length + " solved";
+}
+function openProblem(id){
+  cur = getProblem(id); sel = 0; results = {}; lastRun = "";
+  codeEl.value = codes[cur.id] != null ? codes[cur.id] : STARTER;
+  updGut(); refreshSelect(); renderProblem(); renderCases(); renderResult();
+  store.set("pcg-last-v1", cur.id);
+}
+$("prob").addEventListener("change", e => openProblem(e.target.value));
+$("runBtn").addEventListener("click", runSelected);
+$("subBtn").addEventListener("click", submitAll);
+$("resetBtn").addEventListener("click", () => {
+  if(codeEl.value.trim() && codeEl.value !== STARTER && !confirm("Clear your code for this problem?")) return;
+  codeEl.value = STARTER; codeEl.dispatchEvent(new Event("input"));
+});
+function showTab(which){
+  const prob = which === "prob";
+  $("t-prob").setAttribute("aria-selected", String(prob)); $("t-ai").setAttribute("aria-selected", String(!prob));
+  $("pane-prob").hidden = !prob; $("pane-prob").style.display = prob ? "" : "none";
+  const ai = $("pane-ai"); ai.hidden = prob; ai.style.display = prob ? "none" : "flex";
+}
+$("t-prob").addEventListener("click", () => showTab("prob"));
+$("t-ai").addEventListener("click", () => showTab("ai"));
+
+/* ---------- Claude ---------- */
+let sample = null, turns = [], ctl = null;
+const RULES = "You are the coding mentor inside a LeetCode-style practice tool. The student, Ansh, is learning DSA in Python and writes the ENTIRE program himself: read stdin, solve, print to stdout. He writes brief, informal messages and wants short, direct, simple answers with no preamble. Rules: (1) On a first hint request give only a nudge, not the algorithm in full. Go one step deeper on each follow-up. (2) When he asks to review code, name the exact bug and the line, and explain why, but do not rewrite the whole thing unless he asks. (3) Only when he asks for the answer or solution, give a complete working stdin/stdout Python program plus a short line-by-line explanation and a small dry run. (4) If a test failed, use the failing input, expected and actual output below to find the cause. (5) Plain text, short paragraphs, code in fenced blocks. Explain new syntax in one line when you use it.";
+const QUICK = {
+  hint: "Give me a small hint for this problem. No code yet.",
+  review: "Review my current code. Tell me what is wrong or what could be better, without rewriting all of it.",
+  why: "My last run did not pass. Tell me why it failed and where my code goes wrong.",
+  approach: "Explain the approach to solve this in simple words, step by step, with a tiny example. No code.",
+  answer: "Show me the full answer as a complete Python program that reads input and prints the result, then explain it line by line with a small dry run."
+};
+function ctxBlock(){
+  const p = cur;
+  const stmt = p.custom ? customP.statement : p.statement.join("\n");
+  return "[Problem] " + (p.custom ? p.title : p.num + ". " + p.title + " (" + p.diff + ")") + "\n" + stmt.slice(0, 6000) +
+    "\nInput format: " + (p.inFmt || "n/a") + "\nOutput format: " + (p.outFmt || "n/a") +
+    "\n\n[His current code]\n" + codeEl.value.slice(0, 8000) +
+    "\n\n[Last run]\n" + (lastRun || "Not run yet.");
+}
+function renderMsg(node, text){
+  node.textContent = "";
+  const parts = text.split("```");
+  parts.forEach((seg, i) => {
+    if(i % 2 === 1){
+      const nl = seg.indexOf("\n"); const body = nl >= 0 && /^[a-zA-Z0-9+_-]*$/.test(seg.slice(0, nl).trim()) ? seg.slice(nl + 1) : seg;
+      const pre = el("pre"); pre.textContent = body.replace(/\n$/, ""); node.appendChild(pre);
+    }else if(seg.trim()){
+      const lines = seg.trim().split(/\n{2,}/); lines.forEach(l => node.appendChild(el("p", null, l)));
+    }
+  });
+}
+function addMsg(role, text){
+  const m = el("div", "msg" + (role === "user" ? " me" : "")); 
+  if(role === "user") m.textContent = text; else renderMsg(m, text);
+  $("log").appendChild(m); $("log").scrollTop = $("log").scrollHeight; return m;
+}
+async function askClaude(text){
+  if(!sample || !text.trim()) return;
+  showTab("ai");
+  addMsg("user", text);
+  const bubble = addMsg("assistant", "Thinking...");
+  const prior = turns.slice(-8);
+  const input = [{role:"user", content:RULES}].concat(prior, [{role:"user", content:text + "\n\n" + ctxBlock()}]);
+  ctl = new AbortController();
+  $("sendBtn").hidden = true; $("stopBtn").hidden = false;
+  let reply = "";
+  try{
+    const r = await sample(input, {cache:false, signal:ctl.signal, onText:({text:t}) => { reply = t; renderMsg(bubble, t); $("log").scrollTop = $("log").scrollHeight; }});
+    reply = r.text; renderMsg(bubble, reply);
+    turns.push({role:"user", content:text}, {role:"assistant", content:reply});
+  }catch(e){
+    if(e && e.text) renderMsg(bubble, e.text + "\n\n(stopped)");
+    else renderMsg(bubble, e && e.code === "cancelled" ? "Stopped." : e && e.code === "rate_limited" ? "Too many requests right now. Try again in a bit." : e && e.code === "not_granted" ? "Claude access was not allowed for this page." : "Claude could not answer. Try again.");
+  }finally{
+    $("sendBtn").hidden = false; $("stopBtn").hidden = true; ctl = null;
+  }
+}
+async function genTests(){
+  if(!sample) return;
+  const stmt = customP.statement.trim();
+  const st = $("genStatus");
+  if(stmt.length < 20){ st.textContent = "Paste the problem statement first."; return; }
+  $("genBtn").disabled = true; st.textContent = "Claude is writing the cases...";
+  const prompt = "Turn this LeetCode problem into a standard-input/standard-output Python task for a practice tool.\n" +
+    "Reply with only one JSON object: {\"title\": string, \"input_format\": string, \"output_format\": string, \"tests\": [{\"input\": string, \"expected\": string}]}.\n" +
+    "Rules: choose a simple stdin layout (first line sizes, then values, one line each). Lists print as space separated values. Booleans print as True or False. If the original problem edits an array in place or returns a list of lists, say exactly how to print it so the output is deterministic. Give 6 tests: the problem's own examples first, then edge cases. Work out every expected output step by step and double-check it. Use \\n for line breaks inside strings.\n\nProblem:\n" + stmt.slice(0, 8000);
+  try{
+    const data = await sample.json(prompt, {modelTier:"complex", cache:false});
+    const tests = (data.tests || []).filter(t => t && typeof t.input === "string" && typeof t.expected === "string").slice(0, 10);
+    if(!tests.length) throw {code:"invalid_json"};
+    customP.tests = tests; customP.inFmt = String(data.input_format || ""); customP.outFmt = String(data.output_format || "");
+    if(data.title && (!customP.title || customP.title === "My LeetCode problem")) customP.title = String(data.title).slice(0, 80);
+    store.set("pcg-custom-v1", customP);
+    codes[CUSTOM_ID] = codes[CUSTOM_ID] != null ? codes[CUSTOM_ID] : STARTER;
+    cur = getProblem(CUSTOM_ID); sel = 0; results = {}; refreshSelect(); renderProblem(); renderCases(); renderResult();
+    $("genStatus").textContent = "Done. " + tests.length + " cases ready.";
+  }catch(e){
+    st.textContent = e && e.code === "not_granted" ? "Claude access was not allowed." : "Could not make tests. Try again, or shorten the statement.";
+    const b = $("genBtn"); if(b) b.disabled = false;
+  }
+}
+$("quick").addEventListener("click", e => { const q = e.target.closest("button[data-q]"); if(q && !ctl) askClaude(QUICK[q.dataset.q]); });
+$("sendBtn").addEventListener("click", () => { const v = $("ask").value; if(v.trim() && !ctl){ $("ask").value = ""; askClaude(v); } });
+$("ask").addEventListener("keydown", e => { if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("sendBtn").click(); } });
+$("stopBtn").addEventListener("click", () => ctl && ctl.abort());
+
+/* ---------- boot ---------- */
+(function boot(){
+  rt = startRuntime();
+  openProblem(store.get("pcg-last-v1", PROBLEMS[0].id));
+  addMsg("assistant", "I can give hints, review your code, or explain why a case failed. I only give the full answer when you ask for it.");
+  (async () => {
+    try{ sample = window.claude && window.claude.use ? await window.claude.use("sample") : null; }catch(e){ sample = null; }
+    if(!sample){ $("quick").hidden = true; document.querySelector(".send").hidden = true; addMsg("assistant", "Claude help is not available in this view. Run and Submit still work."); }
+  })();
+})();
+</script>
+</body>
+</html>
