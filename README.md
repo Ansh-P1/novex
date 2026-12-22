@@ -4,7 +4,7 @@ A LeetCode-style Python practice editor. You write the whole program (read input
 
 - 17 array problems, easy to medium, each with an "Open on LeetCode" link
 - Accepted / Wrong Answer / Runtime Error / Time Limit Exceeded
-- Paste any LeetCode problem to get an input format and test cases (needs Claude)
+- Paste any LeetCode problem to get an input format and test cases (needs AI help, see below)
 - Code and solved ticks are saved in your browser
 
 ## Run locally
@@ -18,6 +18,10 @@ A LeetCode-style Python practice editor. You write the whole program (read input
 2. Go to https://share.streamlit.io, click Create app, pick the repo, branch `main`, main file `app.py`.
 3. Deploy.
 
-## Note
+## AI help
 
-The "Ask Claude" panel only works inside claude.ai. Elsewhere it hides itself, and Run and Submit keep working.
+Inside claude.ai the panel uses Claude. On Streamlit it uses Groq's free plan: add this to the app's secrets (or `.streamlit/secrets.toml` locally, which git ignores):
+
+    GROQ_API_KEY = "your-key"
+
+The key stays on the server. Everyone using the site shares its daily quota. Without a key the AI help is off, and Run and Submit keep working.
