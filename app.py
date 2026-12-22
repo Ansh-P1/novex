@@ -29,9 +29,7 @@ st.markdown(
 @st.cache_resource
 def frontend_dir() -> str:
     # Serve a folder holding only index.html, never the repo (it may hold secrets).
-    folder = Path(tempfile.mkdtemp(prefix="novex-"))
-    shutil.copy(Path(__file__).parent / "index.html", folder / "index.html")
-    return str(folder)
+    return tempfile.mkdtemp(prefix="novex-")
 
 
 def api_key():
@@ -87,6 +85,8 @@ def ask_groq(key, messages, want_json):
     return {"error": error}
 
 
+# Copied on every run, so an updated index.html is picked up without a restart.
+shutil.copy(Path(__file__).parent / "index.html", Path(frontend_dir()) / "index.html")
 novex = components.declare_component("novex", path=frontend_dir())
 key = api_key()
 state = st.session_state
