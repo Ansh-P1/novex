@@ -96,6 +96,18 @@
   }
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
   .msg code{font-family:var(--mono);font-size:.92em;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  /* syntax colours behind the textarea */
+  .codewrap{flex:1;min-width:0;position:relative;overflow:hidden;display:flex}
+  #hl{position:absolute;inset:0;margin:0;overflow:hidden;pointer-events:none;color:var(--ink)}
+  #hl code{display:block;width:max-content;padding:12px}
+  #hl code,#code{font:13px/1.55 var(--mono);tab-size:4;white-space:pre;font-variant-ligatures:none;letter-spacing:0}
+  #code{position:relative;color:transparent;caret-color:var(--ink)}
+  #code::selection{background:rgba(90,130,255,.3);color:transparent}
+  :root{--t-kw:#0000ff;--t-str:#a31515;--t-num:#098658;--t-com:#008000;--t-fn:#795e26;--t-b0:#0431fa;--t-b1:#319331;--t-b2:#7b3814}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--t-kw:#569cd6;--t-str:#ce9178;--t-num:#b5cea8;--t-com:#6a9955;--t-fn:#dcdcaa;--t-b0:#ffd700;--t-b1:#da70d6;--t-b2:#179fff}}
+  :root[data-theme="dark"]{--t-kw:#569cd6;--t-str:#ce9178;--t-num:#b5cea8;--t-com:#6a9955;--t-fn:#dcdcaa;--t-b0:#ffd700;--t-b1:#da70d6;--t-b2:#179fff}
+  .t-kw{color:var(--t-kw)} .t-str{color:var(--t-str)} .t-num{color:var(--t-num)} .t-com{color:var(--t-com)} .t-fn{color:var(--t-fn)}
+  .t-b0{color:var(--t-b0)} .t-b1{color:var(--t-b1)} .t-b2{color:var(--t-b2)}
 </style>
 </head>
 <body>
@@ -145,7 +157,7 @@
       </div>
       <div class="editor">
         <div id="gut" aria-hidden="true">1</div>
-        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code editor"></textarea>
+        <div class="codewrap"><pre id="hl" aria-hidden="true"><code></code></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code editor"></textarea></div>
       </div>
     </div>
     <div class="card te">
@@ -262,16 +274,67 @@ function norm(s){
 }
 
 /* ---------- editor ---------- */
-const codeEl = $("code"), gut = $("gut");
+const codeEl = $("code"), gut = $("gut"), hlEl = document.querySelector("#hl code");
+const KEYWORDS = new Set("False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(" "));
+const BUILTINS = new Set("abs all any bin bool chr dict divmod enumerate filter float input int isinstance iter len list map max min next ord pow print range reversed round set sorted str sum tuple type zip".split(" "));
+// comment | string | number | name | bracket
+const TOKEN = /(#[^\n]*)|((?:\b[rRbBuUfF]{1,2})?(?:"""[\s\S]*?(?:"""|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?))|(\b\d[\w.]*)|([A-Za-z_]\w*)|([()\[\]{}])/g;
+function paint(){
+  const src = codeEl.value, out = document.createDocumentFragment();
+  let last = 0, depth = 0, prev = "";
+  const add = (text, cls) => { if(!cls){ out.appendChild(document.createTextNode(text)); return; } const e = document.createElement("span"); e.className = cls; e.textContent = text; out.appendChild(e); };
+  for(const m of src.matchAll(TOKEN)){
+    const [t, com, str, num, name, br] = m;
+    if(m.index > last) add(src.slice(last, m.index));
+    let cls = "";
+    if(com) cls = "t-com";
+    else if(str) cls = "t-str";
+    else if(num) cls = "t-num";
+    else if(name) cls = KEYWORDS.has(t) ? "t-kw" : (prev === "def" || prev === "class" || BUILTINS.has(t) || src[m.index + t.length] === "(") ? "t-fn" : "";
+    else if(br){ if("([{".includes(br)) cls = "t-b" + (depth++ % 3); else { depth = Math.max(0, depth - 1); cls = "t-b" + (depth % 3); } }
+    add(t, cls); prev = t; last = m.index + t.length;
+  }
+  add(src.slice(last) + "\n");
+  hlEl.textContent = ""; hlEl.appendChild(out); syncScroll();
+}
+function syncScroll(){ gut.scrollTop = codeEl.scrollTop; hlEl.style.transform = "translate(" + -codeEl.scrollLeft + "px," + -codeEl.scrollTop + "px)"; }
 function updGut(){
   const n = codeEl.value.split("\n").length;
   let s = ""; for(let i = 1; i <= n; i++) s += i + "\n";
-  gut.textContent = s; gut.scrollTop = codeEl.scrollTop;
+  gut.textContent = s; paint();
 }
-codeEl.addEventListener("scroll", () => { gut.scrollTop = codeEl.scrollTop; });
+codeEl.addEventListener("scroll", syncScroll);
+
+/* auto-closing brackets and quotes */
+const PAIRS = {"(":")", "[":"]", "{":"}", '"':'"', "'":"'"};
+// execCommand keeps Ctrl+Z working; setRangeText is the fallback
+function edit(text, from, to, caret, caretEnd){
+  codeEl.setSelectionRange(from, to);
+  const ok = text ? document.execCommand("insertText", false, text) : document.execCommand("delete");
+  if(!ok){ codeEl.setRangeText(text, from, to, "end"); codeEl.dispatchEvent(new Event("input")); }
+  codeEl.setSelectionRange(caret, caretEnd == null ? caret : caretEnd);
+}
+function autoPair(e){
+  if((e.ctrlKey || e.metaKey) && !e.getModifierState("AltGraph")) return false;
+  const k = e.key, v = codeEl.value, a = codeEl.selectionStart, b = codeEl.selectionEnd;
+  const before = v[a - 1] || "", after = v[a] || "";
+  if(k === "Backspace"){
+    if(a !== b || e.altKey || !PAIRS.hasOwnProperty(before) || PAIRS[before] !== after) return false;
+    edit("", a - 1, a + 1, a - 1); return true;
+  }
+  const quote = k === '"' || k === "'";
+  if(a === b && after === k && (quote || k === ")" || k === "]" || k === "}")){ codeEl.setSelectionRange(a + 1, a + 1); return true; }
+  if(!PAIRS.hasOwnProperty(k)) return false;
+  if(a !== b){ edit(k + v.slice(a, b) + PAIRS[k], a, b, a + 1, b + 1); return true; }
+  if(quote && v.slice(a - 2, a) === k + k){ edit(k + k + k + k, a, b, a + 1); return true; }   // triple quotes
+  if(after && !/[\s)\]}:,;.]/.test(after)) return false;
+  if(quote && /\w/.test(before) && !/(^|\W)[rRbBuUfF]{1,2}$/.test(v.slice(0, a))) return false;   // don't, x'
+  edit(k + PAIRS[k], a, b, a + 1); return true;
+}
 codeEl.addEventListener("input", () => { updGut(); codes[cur.id] = codeEl.value; store.set("pcg-code-v1", codes); });
 codeEl.addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); runSelected(); return; }
+  if(autoPair(e)){ e.preventDefault(); return; }
   if(e.key === "Tab" && !e.shiftKey){
     e.preventDefault(); codeEl.setRangeText("    ", codeEl.selectionStart, codeEl.selectionEnd, "end");
     codeEl.dispatchEvent(new Event("input")); return;
@@ -281,9 +344,11 @@ codeEl.addEventListener("keydown", e => {
     const ls = v.lastIndexOf("\n", pos - 1) + 1;
     const line = v.slice(ls, pos);
     let indent = (line.match(/^\s*/) || [""])[0];
-    if(/:\s*$/.test(line)) indent += "    ";
-    e.preventDefault(); codeEl.setRangeText("\n" + indent, pos, codeEl.selectionEnd, "end");
-    codeEl.dispatchEvent(new Event("input"));
+    const opened = "([{".includes(v[pos - 1] || " ");
+    const split = opened && pos === codeEl.selectionEnd && v[pos] === PAIRS[v[pos - 1]];   // Enter between () [] {}
+    const inner = indent + (opened || /:\s*$/.test(line) ? "    " : "");
+    e.preventDefault();
+    edit("\n" + inner + (split ? "\n" + indent : ""), pos, codeEl.selectionEnd, pos + 1 + inner.length);
   }
 });
 
